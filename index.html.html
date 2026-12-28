@@ -1,0 +1,1215 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>วิศวกรพิชิตน้ำท่วม 3D | Smart Flood Drainage Engineer 3D</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Kanit -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <!-- Three.js r128 CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <!-- OrbitControls CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+  <style>
+    body {
+      font-family: 'Kanit', sans-serif;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      background-color: #0f172a;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+    }
+
+    .glass-panel {
+      background: rgba(15, 23, 42, 0.78);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.38);
+    }
+
+    .glass-light {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.8);
+    }
+
+    @keyframes criticalFlash {
+      0%, 100% { box-shadow: inset 0 0 0 0 rgba(239, 68, 68, 0); }
+      50% { box-shadow: inset 0 0 75px 18px rgba(239, 68, 68, 0.55); }
+    }
+    .critical-alert-border {
+      animation: criticalFlash 1s ease-in-out infinite;
+      pointer-events: none;
+    }
+
+    .tool-btn {
+      transition: all 0.18s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .tool-btn:hover {
+      transform: translateY(-2px);
+    }
+    .tool-btn.active {
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      border-color: #38bdf8;
+      box-shadow: 0 0 18px rgba(56, 189, 248, 0.55);
+      transform: translateY(-3px);
+    }
+
+    .map-card {
+      transition: all 0.2s ease;
+    }
+    .map-card.selected {
+      border-color: #0284c7;
+      background-color: #f0f9ff;
+      box-shadow: 0 0 0 3px rgba(2, 132, 199, 0.25);
+      transform: translateY(-2px);
+    }
+  </style>
+</head>
+<body class="text-white">
+
+  <!-- 3D Canvas Container -->
+  <div id="canvas-container"></div>
+
+  <!-- แสงกระพริบแจ้งเตือนเมื่อระดับน้ำวิกฤต -->
+  <div id="critical-overlay" class="fixed inset-0 z-10 hidden critical-alert-border"></div>
+
+  <!-- Top Engineering Dashboard HUD -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-2 pointer-events-none">
+    <!-- ชื่อเกม แผนที่ปัจจุบัน และคลื่นฝน -->
+    <div class="glass-panel rounded-2xl px-4 py-2 flex items-center gap-3 pointer-events-auto">
+      <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-400 to-blue-700 flex items-center justify-center text-xl shadow-lg shrink-0">
+        🌊
+      </div>
+      <div>
+        <h1 class="text-sm sm:text-base font-bold text-white leading-tight flex items-center gap-2">
+          <span>วิศวกรพิชิตน้ำท่วม 3D</span>
+          <span id="hud-map-badge" class="text-[10px] font-semibold bg-sky-500/30 border border-sky-400/40 text-sky-200 px-2 py-0.5 rounded-full">ชุมชนริมคลอง</span>
+        </h1>
+        <p class="text-[11px] text-sky-300 flex items-center gap-2">
+          <span id="wave-label">คลื่นฝนที่ 1: ฝนตกปานกลาง</span>
+          <span>•</span>
+          <span id="timer-label" class="font-mono font-semibold text-white">00:00</span>
+        </p>
+      </div>
+    </div>
+
+    <!-- สถิติวิศวกรรมแบบ Real-time -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-2 sm:gap-4 pointer-events-auto">
+      <div class="flex items-center gap-1.5 px-1.5">
+        <span class="text-base sm:text-lg">📏</span>
+        <div class="leading-tight">
+          <div class="text-[10px] text-slate-300">ระดับน้ำ</div>
+          <div id="stat-water" class="text-xs sm:text-sm font-bold text-sky-400">0.0 ซม.</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-600/50 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 px-1.5">
+        <span class="text-base sm:text-lg">🌧️</span>
+        <div class="leading-tight">
+          <div class="text-[10px] text-slate-300">ฝนตก (มม./ชม.)</div>
+          <div id="stat-rain" class="text-xs sm:text-sm font-bold text-cyan-300">40</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-600/50 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 px-1.5">
+        <span class="text-base sm:text-lg">🚰</span>
+        <div class="leading-tight">
+          <div class="text-[10px] text-slate-300">ระบาย (มม./ชม.)</div>
+          <div id="stat-drain" class="text-xs sm:text-sm font-bold text-emerald-400">12</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-600/50 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 px-1.5 min-w-[92px]">
+        <span class="text-base sm:text-lg">⚠️</span>
+        <div class="leading-tight w-full">
+          <div class="flex justify-between text-[10px] text-slate-300">
+            <span>ความเสียหาย</span>
+            <span id="stat-damage-text" class="font-bold text-amber-300">0%</span>
+          </div>
+          <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden mt-0.5">
+            <div id="stat-damage-bar" class="h-full bg-emerald-400 transition-all duration-300" style="width: 0%;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-600/50 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 px-1.5">
+        <span class="text-base sm:text-lg">💰</span>
+        <div class="leading-tight">
+          <div class="text-[10px] text-slate-300">งบประมาณ</div>
+          <div id="stat-budget" class="text-xs sm:text-sm font-bold text-amber-400">2,500 ฿</div>
+        </div>
+      </div>
+
+      <div class="h-6 w-px bg-slate-600/50 hidden sm:block"></div>
+
+      <div class="flex items-center gap-1.5 px-1.5">
+        <span class="text-base sm:text-lg">🏆</span>
+        <div class="leading-tight">
+          <div class="text-[10px] text-slate-300">คะแนน</div>
+          <div id="stat-score" class="text-xs sm:text-sm font-bold text-yellow-300">0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ปุ่มควบคุมระบบด้านขวา -->
+    <div class="flex items-center justify-end gap-1.5 pointer-events-auto">
+      <button id="btn-howto" class="glass-panel hover:bg-slate-700/80 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition">
+        <span>📘</span>
+        <span class="hidden sm:inline">คำชี้แจง</span>
+      </button>
+      <button id="btn-pause" class="glass-panel hover:bg-slate-700/80 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition">
+        <span id="pause-icon">⏸️</span>
+        <span id="pause-text" class="hidden sm:inline">พักเกม</span>
+      </button>
+      <button id="btn-restart" class="glass-panel hover:bg-rose-600/80 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center gap-1 transition">
+        <span>🔄</span>
+        <span class="hidden sm:inline">เริ่มใหม่</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- แถบเครื่องมือวิศวกรด้านล่าง -->
+  <div class="fixed bottom-3 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[94%] max-w-2xl pointer-events-auto">
+    <div class="glass-panel rounded-2xl p-2 flex items-center justify-between gap-1.5 sm:gap-2 overflow-x-auto">
+      <button data-tool="grate" class="tool-btn active flex-1 min-w-[90px] border border-slate-500/40 rounded-xl px-2 py-2 flex flex-col items-center sm:items-start">
+        <div class="flex items-center gap-1">
+          <span class="text-base sm:text-lg">🕳️</span>
+          <span class="text-xs font-bold text-white">ตะแกรงดักขยะ</span>
+        </div>
+        <span class="text-[10px] text-sky-300 mt-0.5">+15 ระบาย | 400฿</span>
+      </button>
+
+      <button data-tool="pump" class="tool-btn flex-1 min-w-[90px] border border-slate-500/40 rounded-xl px-2 py-2 flex flex-col items-center sm:items-start">
+        <div class="flex items-center gap-1">
+          <span class="text-base sm:text-lg">⚙️</span>
+          <span class="text-xs font-bold text-white">เครื่องสูบน้ำ</span>
+        </div>
+        <span class="text-[10px] text-emerald-300 mt-0.5">+45 ระบาย | 900฿</span>
+      </button>
+
+      <button data-tool="basin" class="tool-btn flex-1 min-w-[90px] border border-slate-500/40 rounded-xl px-2 py-2 flex flex-col items-center sm:items-start">
+        <div class="flex items-center gap-1">
+          <span class="text-base sm:text-lg">🏞️</span>
+          <span class="text-xs font-bold text-white">บ่อหน่วงน้ำ</span>
+        </div>
+        <span class="text-[10px] text-amber-300 mt-0.5">ชะลอน้ำ -25% | 1,200฿</span>
+      </button>
+
+      <button data-tool="clear" class="tool-btn flex-1 min-w-[90px] border border-slate-500/40 rounded-xl px-2 py-2 flex flex-col items-center sm:items-start">
+        <div class="flex items-center gap-1">
+          <span class="text-base sm:text-lg">🧹</span>
+          <span class="text-xs font-bold text-white">เคลียร์ขยะ</span>
+        </div>
+        <span class="text-[10px] text-pink-300 mt-0.5">คลิกขยะ (+150฿)</span>
+      </button>
+    </div>
+
+    <!-- ตัวปรับความแรงฝนจำลอง -->
+    <div class="mt-1.5 flex items-center justify-center">
+      <div class="glass-panel rounded-full px-3 py-1 flex items-center gap-2 text-[11px]">
+        <span class="text-slate-300">ความแรงฝน:</span>
+        <button data-rain="40" class="rain-preset px-2.5 py-0.5 rounded-full bg-sky-500/35 hover:bg-sky-500/70 text-sky-100 font-semibold transition">ฝนตกปานกลาง</button>
+        <button data-rain="75" class="rain-preset px-2.5 py-0.5 rounded-full bg-blue-500/35 hover:bg-blue-500/70 text-blue-100 font-semibold transition">ฝนตกหนัก</button>
+        <button data-rain="118" class="rain-preset px-2.5 py-0.5 rounded-full bg-indigo-500/35 hover:bg-indigo-500/70 text-indigo-100 font-semibold transition">พายุถล่ม</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ป้ายชื่อ-สกุล ชั้น เลขที่ มุมขวาล่าง -->
+  <div id="student-badge" class="fixed bottom-4 right-4 z-30 glass-panel rounded-2xl px-3.5 py-2.5 text-xs max-w-[230px] border border-sky-400/50 hidden sm:block">
+    <div class="flex items-center gap-2">
+      <div class="w-8 h-8 rounded-xl bg-sky-500/25 border border-sky-400/40 flex items-center justify-center text-base shrink-0">
+        🎓
+      </div>
+      <div class="overflow-hidden">
+        <div id="badge-name" class="font-bold text-white truncate">ยังไม่ได้ระบุชื่อ</div>
+        <div class="text-sky-300 text-[11px] truncate">
+          ชั้น <span id="badge-class" class="text-white font-semibold">-</span> |
+          เลขที่ <span id="badge-no" class="text-white font-semibold">-</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast แจ้งเตือน -->
+  <div id="toast-container" class="fixed top-20 left-1/2 -translate-x-1/2 z-40 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ====================================================================== -->
+  <!-- Pre-game Entry Screen (ลงชื่อ + เลือกแผนที่ 3D + คำชี้แจงการเล่น) -->
+  <!-- ====================================================================== -->
+  <div id="entry-modal" class="fixed inset-0 bg-slate-950/82 backdrop-blur-md z-50 flex items-center justify-center p-3 sm:p-4">
+    <div class="glass-light text-slate-800 rounded-3xl shadow-2xl max-w-2xl w-full p-5 sm:p-6 max-h-[94vh] overflow-y-auto">
+      <!-- หัวข้อ -->
+      <div class="flex items-center gap-3 mb-4 border-b border-slate-200 pb-3">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-700 text-white flex items-center justify-center text-2xl shadow-md shrink-0">
+          👷
+        </div>
+        <div>
+          <h2 class="text-xl sm:text-2xl font-bold text-slate-900 leading-tight">วิศวกรพิชิตน้ำท่วม 3D</h2>
+          <p class="text-xs text-slate-500">กรอกข้อมูลผู้เล่น และเลือกแผนที่จำลองเพื่อเริ่มภารกิจระบายน้ำ</p>
+        </div>
+      </div>
+
+      <!-- ส่วนที่ 1: กรอกข้อมูลนักเรียน (บังคับกรอกก่อนเริ่มเกม) -->
+      <div class="mb-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+          <span>📝</span> ข้อมูลผู้จัดทำ / ผู้เล่น (จำเป็นต้องกรอก)
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2.5 text-sm">
+          <div class="sm:col-span-6">
+            <label class="block text-xs text-slate-600 font-medium mb-1">ชื่อ-สกุล *</label>
+            <input id="entry-name" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="เช่น นายสมชาย ใจดี" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs text-slate-600 font-medium mb-1">ชั้น *</label>
+            <input id="entry-class" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="เช่น ม.4/1" />
+          </div>
+          <div class="sm:col-span-3">
+            <label class="block text-xs text-slate-600 font-medium mb-1">เลขที่ *</label>
+            <input id="entry-no" type="text" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-sky-500" placeholder="เช่น 15" />
+          </div>
+        </div>
+        <p id="entry-error" class="text-xs text-rose-600 font-semibold mt-1.5 hidden">
+          ⚠️ กรุณากรอก ชื่อ-สกุล, ชั้น และเลขที่ ให้ครบถ้วนก่อนเริ่มเกมครับ
+        </p>
+      </div>
+
+      <!-- ส่วนที่ 2: เลือกแผนที่ 3D ทั้ง 3 แผนที่ -->
+      <div class="mb-4">
+        <h3 class="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5">
+          <span>🗺️</span> เลือกแผนที่ 3D (เลือก 1 แผนที่)
+        </h3>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <!-- Map 1 -->
+          <button type="button" data-map="canal" class="map-card selected text-left border-2 border-slate-200 rounded-2xl p-3 bg-white hover:border-sky-400">
+            <div class="text-2xl mb-1">🏡</div>
+            <div class="font-bold text-slate-900 text-sm">ชุมชนริมคลอง</div>
+            <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">ถนนเลียบคลองพร้อมบ้านเรือนทรงไทย สะพาน และต้นไม้</p>
+            <span class="inline-block mt-1.5 text-[10px] font-bold bg-emerald-100 text-emerald-700 px-2 py-0.5 rounded-full">ระดับ: ง่าย</span>
+          </button>
+
+          <!-- Map 2 -->
+          <button type="button" data-map="intersection" class="map-card text-left border-2 border-slate-200 rounded-2xl p-3 bg-white hover:border-sky-400">
+            <div class="text-2xl mb-1">🚦</div>
+            <div class="font-bold text-slate-900 text-sm">แยกไฟแดงใจกลางเมือง</div>
+            <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">สี่แยกใหญ่ใจกลางเมือง ล้อมรอบด้วยตึกสูง ทางม้าลาย และไฟจราจร</p>
+            <span class="inline-block mt-1.5 text-[10px] font-bold bg-amber-100 text-amber-700 px-2 py-0.5 rounded-full">ระดับ: ปานกลาง</span>
+          </button>
+
+          <!-- Map 3 -->
+          <button type="button" data-map="underpass" class="map-card text-left border-2 border-slate-200 rounded-2xl p-3 bg-white hover:border-sky-400">
+            <div class="text-2xl mb-1">🛣️</div>
+            <div class="font-bold text-slate-900 text-sm">อุโมงค์ทางลอด / ถนนเนินต่ำ</div>
+            <p class="text-[11px] text-slate-500 mt-0.5 leading-snug">ถนนแอ่งกระทะระหว่างเนินสูง น้ำฝนไหลรวมเร็ว ท้าทายฝีมือ!</p>
+            <span class="inline-block mt-1.5 text-[10px] font-bold bg-rose-100 text-rose-700 px-2 py-0.5 rounded-full">ระดับ: ท้าทาย</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- ส่วนที่ 3: คำชี้แจงการเล่นเกม -->
+      <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 mb-4 text-xs text-slate-700">
+        <div class="font-bold text-slate-900 mb-1 flex items-center gap-1.5">
+          <span>📘</span> คำชี้แจงการเล่นเกม
+        </div>
+        <ul class="space-y-1 list-disc list-inside leading-relaxed">
+          <li><b>เป้าหมาย:</b> ป้องกันไม่ให้น้ำท่วมถนนเกิน <b>50 ซม.</b> หากความเสียหายครบ <b>100%</b> เกมจะจบลง</li>
+          <li><b>การสร้าง:</b> เลือกเครื่องมือด้านล่าง (<b>ตะแกรงดักขยะ / เครื่องสูบน้ำ / บ่อหน่วงน้ำ</b>) แล้วคลิกบนฉาก 3D</li>
+          <li><b>ลอกท่อ:</b> เมื่อมีขยะสีส้มลอยมาอุดตันท่อ ให้คลิกเพื่อเคลียร์และรับโบนัส <b>+150฿</b></li>
+          <li><b>กล้อง 3D:</b> คลิกซ้ายค้างลากเพื่อหมุนมุมมอง • เลื่อนลูกกลิ้งเมาส์เพื่อซูมเข้า-ออก</li>
+        </ul>
+      </div>
+
+      <!-- ปุ่มเริ่มเกม -->
+      <div class="flex justify-end">
+        <button id="btn-start-game" class="w-full sm:w-auto px-7 py-3 rounded-2xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold text-base shadow-lg transition transform hover:-translate-y-0.5">
+          🚀 เริ่มเกม
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal คำชี้แจงระหว่างเล่น -->
+  <div id="howto-modal" class="fixed inset-0 bg-slate-950/75 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="glass-light text-slate-800 rounded-3xl shadow-2xl max-w-md w-full p-5">
+      <h2 class="text-lg font-bold text-slate-900 mb-3 flex items-center gap-2">
+        <span>📘</span> คำชี้แจงการเล่นเกม
+      </h2>
+      <div class="space-y-2 text-xs sm:text-sm text-slate-700 leading-relaxed">
+        <p>• <b>ตะแกรงดักขยะ (400฿):</b> วางริมถนนเพื่อระบายน้ำ (+15 มม./ชม.)</p>
+        <p>• <b>เครื่องสูบน้ำ (900฿):</b> ระบายน้ำความเร็วสูง (+45 มม./ชม.)</p>
+        <p>• <b>บ่อหน่วงน้ำ (1,200฿):</b> กักเก็บและชะลอน้ำฝน (-25% ต่อบ่อ)</p>
+        <p>• <b>เคลียร์ขยะ:</b> คลิกกล่องขยะสีส้มที่อุดตันเพื่อรับโบนัส <b>+150฿</b></p>
+        <p>• <b>กล้อง 3D:</b> ลากเมาส์เพื่อหมุน • ลูกกลิ้งเพื่อซูม</p>
+      </div>
+      <div class="mt-4 flex justify-end">
+        <button id="btn-close-howto" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm">กลับไปเล่นต่อ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Game Over / สรุปคะแนนพร้อมชื่อนักเรียนสำหรับแคปหน้าจอส่งครู -->
+  <div id="gameover-modal" class="fixed inset-0 bg-slate-950/82 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
+    <div class="glass-light text-slate-800 rounded-3xl shadow-2xl max-w-sm w-full p-6 text-center">
+      <div class="text-5xl mb-2">🏁</div>
+      <h2 class="text-2xl font-bold text-rose-600 mb-1">จบภารกิจ! สรุปคะแนน</h2>
+      <p class="text-xs text-slate-500 mb-4">สามารถแคปหน้าจอนี้เพื่อส่งคุณครูได้เลยครับ</p>
+
+      <!-- การ์ดข้อมูลนักเรียน -->
+      <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3 mb-3 text-left text-sm">
+        <div class="font-bold text-sky-900 text-xs mb-1">🎓 ข้อมูลนักเรียน</div>
+        <div class="font-bold text-slate-900" id="go-student-name">-</div>
+        <div class="text-xs text-slate-600">ชั้น <span id="go-student-class" class="font-semibold">-</span> | เลขที่ <span id="go-student-no" class="font-semibold">-</span></div>
+        <div class="text-xs text-sky-700 mt-1">แผนที่: <span id="go-map-name" class="font-semibold">-</span></div>
+      </div>
+
+      <!-- คะแนน -->
+      <div class="bg-slate-100 rounded-2xl p-3 mb-5 text-sm space-y-1.5">
+        <div class="flex justify-between"><span>คะแนนรวม:</span> <b id="go-score" class="text-sky-700 text-base">0</b></div>
+        <div class="flex justify-between"><span>เวลาที่ต้านทานได้:</span> <b id="go-time" class="text-slate-800">00:00</b></div>
+        <div class="flex justify-between"><span>อุปกรณ์ที่สร้างทั้งหมด:</span> <b id="go-items" class="text-emerald-700">0 ชิ้น</b></div>
+      </div>
+
+      <button id="btn-retry" class="w-full py-2.5 rounded-xl bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-600 hover:to-blue-700 text-white font-bold shadow-lg">
+        🔄 เล่นใหม่ / เปลี่ยนแผนที่
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // 1. ตั้งค่าเกม, แผนที่ และข้อมูลผู้เล่น
+    // =========================================================================
+    const TOOL_COSTS = { grate: 400, pump: 900, basin: 1200, clear: 0 };
+
+    const MAP_META = {
+      canal: { name: 'ชุมชนริมคลอง', rainMult: 1.0, startBudget: 2500 },
+      intersection: { name: 'แยกไฟแดงใจกลางเมือง', rainMult: 1.15, startBudget: 2800 },
+      underpass: { name: 'อุโมงค์ทางลอด / ถนนเนินต่ำ', rainMult: 1.38, startBudget: 3200 }
+    };
+
+    const WAVES = [
+      { name: 'คลื่นฝนที่ 1: ฝนตกปานกลาง', rainRate: 38, duration: 25 },
+      { name: 'คลื่นฝนที่ 2: ฝนตกหนัก', rainRate: 72, duration: 30 },
+      { name: 'คลื่นฝนที่ 3: พายุถล่มเมือง!', rainRate: 112, duration: 999 }
+    ];
+
+    let selectedMapId = 'canal';
+    let studentInfo = { name: '', cls: '', no: '' };
+
+    let gameState = {
+      started: false,
+      paused: false,
+      gameOver: false,
+      selectedTool: 'grate',
+      budget: 2500,
+      score: 0,
+      waterLevelCm: 4.0,
+      rainRate: 38,
+      baseDrainRate: 12,
+      damagePct: 0,
+      elapsedSeconds: 0,
+      waveIndex: 0,
+      waveTimer: 0,
+      manualRainOverride: null,
+      grates: [],
+      pumps: [],
+      basins: [],
+      debrisItems: [],
+      cars: []
+    };
+
+    // Three.js Globals
+    let scene, camera, renderer, controls, raycaster, mouse;
+    let mapGroup, dynamicGroup, floodWaterMesh, rainParticles, rainGeo;
+    let clickableSurfaces = [];
+    let debrisSpawnTimer = 0;
+
+    function showToast(msg, color = 'sky') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        sky: 'bg-sky-600/95 text-white',
+        emerald: 'bg-emerald-600/95 text-white',
+        amber: 'bg-amber-500/95 text-slate-950',
+        rose: 'bg-rose-600/95 text-white'
+      };
+      const el = document.createElement('div');
+      el.className = `${colors[color] || colors.sky} px-4 py-2 rounded-full text-xs sm:text-sm font-semibold shadow-xl transition-all duration-300 opacity-0 -translate-y-2`;
+      el.textContent = msg;
+      container.appendChild(el);
+      requestAnimationFrame(() => el.classList.remove('opacity-0', '-translate-y-2'));
+      setTimeout(() => {
+        el.classList.add('opacity-0', '-translate-y-2');
+        setTimeout(() => el.remove(), 300);
+      }, 2400);
+    }
+
+    let audioCtx = null;
+    function playBeep(freq = 520, duration = 0.08, type = 'sine') {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.value = freq;
+        gain.gain.setValueAtTime(0.05, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // 2. สร้างฉาก 3D และระบบสลับแผนที่ทั้ง 3 แผนที่
+    // =========================================================================
+    function initScene() {
+      const container = document.getElementById('canvas-container');
+      scene = new THREE.Scene();
+      scene.background = new THREE.Color(0x1e293b);
+      scene.fog = new THREE.FogExp2(0x1e293b, 0.011);
+
+      camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 220);
+      camera.position.set(22, 20, 26);
+
+      renderer = new THREE.WebGLRenderer({ antialias: true });
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.appendChild(renderer.domElement);
+
+      controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.06;
+      controls.maxPolarAngle = Math.PI / 2.15;
+      controls.minDistance = 12;
+      controls.maxDistance = 60;
+      controls.target.set(0, 0, 0);
+
+      raycaster = new THREE.Raycaster();
+      mouse = new THREE.Vector2();
+
+      const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x334155, 0.95);
+      scene.add(hemiLight);
+
+      const dirLight = new THREE.DirectionalLight(0xe0f2fe, 1.0);
+      dirLight.position.set(22, 38, 20);
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.width = 2048;
+      dirLight.shadow.mapSize.height = 2048;
+      const d = 32;
+      dirLight.shadow.camera.left = -d;
+      dirLight.shadow.camera.right = d;
+      dirLight.shadow.camera.top = d;
+      dirLight.shadow.camera.bottom = -d;
+      scene.add(dirLight);
+
+      mapGroup = new THREE.Group();
+      dynamicGroup = new THREE.Group();
+      scene.add(mapGroup);
+      scene.add(dynamicGroup);
+
+      initRainSystem();
+      buildMap(selectedMapId);
+
+      window.addEventListener('resize', onWindowResize);
+      renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    }
+
+    function clearCurrentMap() {
+      while (mapGroup.children.length > 0) mapGroup.remove(mapGroup.children[0]);
+      while (dynamicGroup.children.length > 0) dynamicGroup.remove(dynamicGroup.children[0]);
+      clickableSurfaces = [];
+      gameState.grates = [];
+      gameState.pumps = [];
+      gameState.basins = [];
+      gameState.debrisItems = [];
+      gameState.cars = [];
+    }
+
+    function addTree(x, z, parent) {
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.3, 1.8, 7),
+        new THREE.MeshStandardMaterial({ color: 0x78350f })
+      );
+      trunk.position.set(x, 0.9, z);
+      trunk.castShadow = true;
+      parent.add(trunk);
+
+      const crown = new THREE.Mesh(
+        new THREE.ConeGeometry(1.5, 3.2, 8),
+        new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.85 })
+      );
+      crown.position.set(x, 2.9, z);
+      crown.castShadow = true;
+      parent.add(crown);
+    }
+
+    function createCar(color) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2, 0.85, 1.6),
+        new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.5 })
+      );
+      body.position.y = 0.25;
+      body.castShadow = true;
+      g.add(body);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.65, 0.7, 1.38),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.65 })
+      );
+      cabin.position.set(-0.2, 0.95, 0);
+      cabin.castShadow = true;
+      g.add(cabin);
+      return g;
+    }
+
+    function buildMap(mapId) {
+      clearCurrentMap();
+      const roadMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.75 });
+      const swMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.85 });
+      const lineMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc });
+
+      // พื้นฐานหญ้า
+      const grass = new THREE.Mesh(
+        new THREE.BoxGeometry(64, 1, 56),
+        new THREE.MeshStandardMaterial({ color: mapId === 'intersection' ? 0x475569 : 0x3f6212, roughness: 0.9 })
+      );
+      grass.position.y = -0.5;
+      grass.receiveShadow = true;
+      mapGroup.add(grass);
+      clickableSurfaces.push(grass);
+
+      if (mapId === 'canal') {
+        // MAP 1: ชุมชนริมคลอง
+        const road = new THREE.Mesh(new THREE.BoxGeometry(58, 0.18, 12), roadMat);
+        road.position.y = 0.09;
+        road.receiveShadow = true;
+        mapGroup.add(road);
+        clickableSurfaces.push(road);
+
+        for (let x = -24; x <= 24; x += 5) {
+          const dash = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.2, 0.25), lineMat);
+          dash.position.set(x, 0.1, 0);
+          mapGroup.add(dash);
+        }
+
+        // ทางเท้า
+        [-7.6, 7.6].forEach((z) => {
+          const sw = new THREE.Mesh(new THREE.BoxGeometry(58, 0.35, 3.2), swMat);
+          sw.position.set(0, 0.175, z);
+          sw.receiveShadow = true;
+          mapGroup.add(sw);
+          clickableSurfaces.push(sw);
+        });
+
+        // คลองระบายน้ำด้านหลัง + สะพานข้ามคลอง
+        const canal = new THREE.Mesh(
+          new THREE.BoxGeometry(60, 0.4, 7),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.85, roughness: 0.2 })
+        );
+        canal.position.set(0, 0.02, -15);
+        mapGroup.add(canal);
+
+        const bridge = new THREE.Mesh(
+          new THREE.BoxGeometry(7, 0.45, 9),
+          new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.8 })
+        );
+        bridge.position.set(0, 0.4, -14.5);
+        mapGroup.add(bridge);
+
+        // บ้านทรงไทยประยุกต์ + ต้นไม้
+        const roofMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.7 });
+        [-16, -6, 6, 16].forEach((x) => {
+          const house = new THREE.Mesh(
+            new THREE.BoxGeometry(5.5, 3.2, 4.8),
+            new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.7 })
+          );
+          house.position.set(x, 1.6, 14.5);
+          house.castShadow = true;
+          mapGroup.add(house);
+
+          const roof = new THREE.Mesh(new THREE.ConeGeometry(4.6, 2.6, 4), roofMat);
+          roof.rotation.y = Math.PI / 4;
+          roof.position.set(x, 4.4, 14.5);
+          roof.castShadow = true;
+          mapGroup.add(roof);
+
+          addTree(x + 4.5, 13.5, mapGroup);
+        });
+
+        // ผิวน้ำท่วมขังบนถนน
+        floodWaterMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(57.5, 12),
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.62, roughness: 0.15, side: THREE.DoubleSide })
+        );
+        floodWaterMesh.rotation.x = -Math.PI / 2;
+        floodWaterMesh.position.y = 0.08;
+        mapGroup.add(floodWaterMesh);
+
+      } else if (mapId === 'intersection') {
+        // MAP 2: แยกไฟแดงใจกลางเมือง (4 แยก)
+        const roadEW = new THREE.Mesh(new THREE.BoxGeometry(60, 0.18, 12), roadMat);
+        roadEW.position.y = 0.09;
+        roadEW.receiveShadow = true;
+        mapGroup.add(roadEW);
+        clickableSurfaces.push(roadEW);
+
+        const roadNS = new THREE.Mesh(new THREE.BoxGeometry(12, 0.19, 52), roadMat);
+        roadNS.position.y = 0.095;
+        roadNS.receiveShadow = true;
+        mapGroup.add(roadNS);
+        clickableSurfaces.push(roadNS);
+
+        // ทางม้าลาย
+        for (let i = -4.2; i <= 4.2; i += 1.4) {
+          const zStripe1 = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.21, 2.6), lineMat);
+          zStripe1.position.set(i, 0.1, 7.5);
+          mapGroup.add(zStripe1);
+
+          const zStripe2 = zStripe1.clone();
+          zStripe2.position.set(i, 0.1, -7.5);
+          mapGroup.add(zStripe2);
+        }
+
+        // ตึกสูง 4 มุมถนน + เสาไฟจราจร
+        const corners = [[-16, -15], [16, -15], [-16, 15], [16, 15]];
+        const towerColors = [0x334155, 0x475569, 0x1e3a8a, 0x0f172a];
+        corners.forEach(([cx, cz], idx) => {
+          const h = 9 + (idx % 2) * 5;
+          const b = new THREE.Mesh(
+            new THREE.BoxGeometry(11, h, 10),
+            new THREE.MeshStandardMaterial({ color: towerColors[idx], metalness: 0.4, roughness: 0.3 })
+          );
+          b.position.set(cx, h / 2, cz);
+          b.castShadow = true;
+          mapGroup.add(b);
+        });
+
+        // เสาไฟแดง 4 มุม
+        [[-6.8, -6.8], [6.8, -6.8], [-6.8, 6.8], [6.8, 6.8]].forEach(([lx, lz]) => {
+          const pole = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.14, 0.18, 5.2, 8),
+            new THREE.MeshStandardMaterial({ color: 0x1e293b })
+          );
+          pole.position.set(lx, 2.6, lz);
+          mapGroup.add(pole);
+          const lightBox = new THREE.Mesh(
+            new THREE.BoxGeometry(0.6, 1.3, 0.5),
+            new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0xef4444, emissiveIntensity: 0.8 })
+          );
+          lightBox.position.set(lx, 4.8, lz);
+          mapGroup.add(lightBox);
+        });
+
+        floodWaterMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(58, 50),
+          new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.58, roughness: 0.15, side: THREE.DoubleSide })
+        );
+        floodWaterMesh.rotation.x = -Math.PI / 2;
+        floodWaterMesh.position.y = 0.08;
+        mapGroup.add(floodWaterMesh);
+
+      } else {
+        // MAP 3: อุโมงค์ทางลอด / ถนนเนินต่ำ
+        const roadValley = new THREE.Mesh(new THREE.BoxGeometry(28, 0.18, 13), roadMat);
+        roadValley.position.y = 0.05;
+        roadValley.receiveShadow = true;
+        mapGroup.add(roadValley);
+        clickableSurfaces.push(roadValley);
+
+        // ทางลาดซ้าย-ขวา
+        const rampGeo = new THREE.BoxGeometry(16, 0.3, 13);
+        const rampL = new THREE.Mesh(rampGeo, roadMat);
+        rampL.position.set(-20.5, 1.85, 0);
+        rampL.rotation.z = -0.23;
+        mapGroup.add(rampL);
+
+        const rampR = new THREE.Mesh(rampGeo, roadMat);
+        rampR.position.set(20.5, 1.85, 0);
+        rampR.rotation.z = 0.23;
+        mapGroup.add(rampR);
+
+        // กำแพงกันดินข้างทางลอด
+        const wallMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.85 });
+        [-7.2, 7.2].forEach((wz) => {
+          const wall = new THREE.Mesh(new THREE.BoxGeometry(58, 3.8, 1.2), wallMat);
+          wall.position.set(0, 1.9, wz);
+          wall.castShadow = true;
+          mapGroup.add(wall);
+          clickableSurfaces.push(wall);
+        });
+
+        // โครงสะพานลอยพาดข้ามอุโมงค์
+        const overpass = new THREE.Mesh(
+          new THREE.BoxGeometry(9, 1.2, 18),
+          new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.7 })
+        );
+        overpass.position.set(0, 5.2, 0);
+        overpass.castShadow = true;
+        mapGroup.add(overpass);
+
+        floodWaterMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(34, 13),
+          new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.68, roughness: 0.12, side: THREE.DoubleSide })
+        );
+        floodWaterMesh.rotation.x = -Math.PI / 2;
+        floodWaterMesh.position.y = 0.08;
+        mapGroup.add(floodWaterMesh);
+      }
+
+      // รถยนต์ที่วิ่งบนถนน
+      const carColors = [0xef4444, 0x3b82f6, 0xf59e0b, 0x10b981];
+      for (let i = 0; i < 4; i++) {
+        const car = createCar(carColors[i]);
+        const laneZ = i % 2 === 0 ? -2.8 : 2.8;
+        const dir = i % 2 === 0 ? 1 : -1;
+        car.position.set(-20 + i * 12, 0.45, laneZ);
+        if (dir === -1) car.rotation.y = Math.PI;
+        car.userData = { speed: (0.09 + Math.random() * 0.04) * dir, dir };
+        dynamicGroup.add(car);
+        gameState.cars.push(car);
+      }
+
+      // ตะแกรงดักขยะเริ่มต้น 2 จุด
+      placeGrateAt(-10, -5.2, true);
+      placeGrateAt(10, 5.2, true);
+    }
+
+    function initRainSystem() {
+      const count = 1700;
+      rainGeo = new THREE.BufferGeometry();
+      const positions = new Float32Array(count * 3);
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (Math.random() - 0.5) * 66;
+        positions[i * 3 + 1] = Math.random() * 34;
+        positions[i * 3 + 2] = (Math.random() - 0.5) * 52;
+      }
+      rainGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const rainMat = new THREE.PointsMaterial({ color: 0xbae6fd, size: 0.22, transparent: true, opacity: 0.72 });
+      rainParticles = new THREE.Points(rainGeo, rainMat);
+      scene.add(rainParticles);
+    }
+
+    // =========================================================================
+    // 3. วางอุปกรณ์วิศวกรรม & ขยะอุดตัน
+    // =========================================================================
+    function placeGrateAt(x, z, free = false) {
+      if (!free) {
+        if (gameState.budget < TOOL_COSTS.grate) {
+          showToast('งบประมาณไม่พอสำหรับตะแกรงดักขยะ (400฿)', 'rose');
+          return;
+        }
+        gameState.budget -= TOOL_COSTS.grate;
+        gameState.score += 100;
+        playBeep(640, 0.09);
+        showToast('ติดตั้งตะแกรงดักขยะสำเร็จ (+15 ระบาย)', 'emerald');
+      }
+      const grate = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 0.24, 1.3),
+        new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8, roughness: 0.35 })
+      );
+      grate.position.set(x, 0.14, z);
+      dynamicGroup.add(grate);
+
+      const rim = new THREE.Mesh(
+        new THREE.BoxGeometry(2.4, 0.08, 1.5),
+        new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 0.45 })
+      );
+      rim.position.set(x, 0.17, z);
+      dynamicGroup.add(rim);
+
+      gameState.grates.push({ mesh: grate, rim, blocked: false, x, z });
+      updateHUD();
+    }
+
+    function placePumpAt(x, z) {
+      if (gameState.budget < TOOL_COSTS.pump) {
+        showToast('งบประมาณไม่พอสำหรับเครื่องสูบน้ำ (900฿)', 'rose');
+        return;
+      }
+      gameState.budget -= TOOL_COSTS.pump;
+      gameState.score += 250;
+      playBeep(780, 0.12);
+      showToast('ติดตั้งเครื่องสูบน้ำสำเร็จ (+45 ระบาย)', 'emerald');
+
+      const g = new THREE.Group();
+      const base = new THREE.Mesh(
+        new THREE.BoxGeometry(2.2, 1.3, 1.8),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.5, roughness: 0.4 })
+      );
+      base.position.y = 0.7;
+      g.add(base);
+
+      const pipe = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.32, 0.32, 2.2, 12),
+        new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.7, roughness: 0.3 })
+      );
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(0, 1.5, 0);
+      g.add(pipe);
+
+      g.position.set(x, 0.2, z);
+      dynamicGroup.add(g);
+      gameState.pumps.push({ mesh: g, x, z });
+      updateHUD();
+    }
+
+    function placeBasinAt(x, z) {
+      if (gameState.budget < TOOL_COSTS.basin) {
+        showToast('งบประมาณไม่พอสำหรับบ่อหน่วงน้ำ (1,200฿)', 'rose');
+        return;
+      }
+      gameState.budget -= TOOL_COSTS.basin;
+      gameState.score += 400;
+      playBeep(520, 0.15);
+      showToast('สร้างบ่อหน่วงน้ำสำเร็จ! ชะลอน้ำฝนลง -25%', 'emerald');
+
+      const g = new THREE.Group();
+      const border = new THREE.Mesh(
+        new THREE.BoxGeometry(6.5, 0.3, 5.0),
+        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.9 })
+      );
+      border.position.y = 0.05;
+      g.add(border);
+
+      const water = new THREE.Mesh(
+        new THREE.BoxGeometry(5.8, 0.32, 4.3),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.85 })
+      );
+      water.position.y = 0.08;
+      g.add(water);
+
+      g.position.set(x, 0.05, z);
+      dynamicGroup.add(g);
+      gameState.basins.push({ mesh: g, x, z });
+      updateHUD();
+    }
+
+    function spawnDebris() {
+      const available = gameState.grates.filter((g) => !g.blocked);
+      if (available.length === 0) return;
+      const target = available[Math.floor(Math.random() * available.length)];
+      target.blocked = true;
+      target.rim.material.color.setHex(0xf97316);
+      target.rim.material.emissive.setHex(0xea580c);
+
+      const trash = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.68, 0),
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.8 })
+      );
+      trash.position.set(target.x, 0.68, target.z);
+      trash.userData = { isDebris: true, grateRef: target };
+      dynamicGroup.add(trash);
+      gameState.debrisItems.push(trash);
+      showToast('⚠️ ขยะอุดตันตะแกรง! คลิกที่ก้อนขยะสีส้มเพื่อเคลียร์', 'amber');
+    }
+
+    // =========================================================================
+    // 4. การคลิก Raycasting & Animation Loop
+    // =========================================================================
+    function onPointerDown(event) {
+      if (!gameState.started || gameState.paused || gameState.gameOver) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(mouse, camera);
+
+      if (gameState.debrisItems.length > 0) {
+        const trashHits = raycaster.intersectObjects(gameState.debrisItems);
+        if (trashHits.length > 0) {
+          const trash = trashHits[0].object;
+          const grate = trash.userData.grateRef;
+          grate.blocked = false;
+          grate.rim.material.color.setHex(0x38bdf8);
+          grate.rim.material.emissive.setHex(0x0284c7);
+          dynamicGroup.remove(trash);
+          gameState.debrisItems = gameState.debrisItems.filter((d) => d !== trash);
+          gameState.budget += 150;
+          gameState.score += 120;
+          playBeep(900, 0.1);
+          showToast('🧹 เคลียร์ขยะสำเร็จ! +150฿ และ +120 คะแนน', 'emerald');
+          updateHUD();
+          return;
+        }
+      }
+
+      if (gameState.selectedTool === 'clear') return;
+
+      const hits = raycaster.intersectObjects(clickableSurfaces, true);
+      if (hits.length > 0) {
+        const pt = hits[0].point;
+        const clampedX = Math.max(-22, Math.min(22, pt.x));
+        if (gameState.selectedTool === 'grate') {
+          placeGrateAt(clampedX, pt.z >= 0 ? 5.2 : -5.2);
+        } else if (gameState.selectedTool === 'pump') {
+          placePumpAt(clampedX, pt.z >= 0 ? 7.6 : -7.6);
+        } else if (gameState.selectedTool === 'basin') {
+          placeBasinAt(clampedX, -10.8);
+        }
+      }
+    }
+
+    let lastFrameTime = performance.now();
+    let hudTimer = 0;
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+
+      const now = performance.now();
+      const dt = Math.min((now - lastFrameTime) / 1000, 0.1);
+      lastFrameTime = now;
+
+      if (gameState.started && !gameState.paused && !gameState.gameOver) {
+        gameState.elapsedSeconds += dt;
+        gameState.waveTimer += dt;
+
+        const mapMult = MAP_META[selectedMapId].rainMult;
+        if (gameState.manualRainOverride === null) {
+          const wave = WAVES[gameState.waveIndex];
+          gameState.rainRate = wave.rainRate * mapMult;
+          if (gameState.waveTimer >= wave.duration && gameState.waveIndex < WAVES.length - 1) {
+            gameState.waveIndex++;
+            gameState.waveTimer = 0;
+            showToast(`⛈️ เข้าสู่ ${WAVES[gameState.waveIndex].name}`, 'amber');
+          }
+        } else {
+          gameState.rainRate = gameState.manualRainOverride * mapMult;
+        }
+
+        debrisSpawnTimer += dt;
+        if (debrisSpawnTimer > 13) {
+          debrisSpawnTimer = 0;
+          spawnDebris();
+        }
+
+        const activeGrates = gameState.grates.filter((g) => !g.blocked).length;
+        const drainRate = gameState.baseDrainRate + (activeGrates * 15) + (gameState.pumps.length * 45);
+        const basinFactor = Math.max(0.3, 1 - gameState.basins.length * 0.25);
+        const effectiveRain = gameState.rainRate * basinFactor;
+
+        const netRate = (effectiveRain - drainRate) * 0.15;
+        gameState.waterLevelCm = Math.max(0, Math.min(85, gameState.waterLevelCm + netRate * dt));
+
+        if (floodWaterMesh) {
+          floodWaterMesh.position.y = 0.08 + (gameState.waterLevelCm / 85) * 0.98;
+          floodWaterMesh.visible = gameState.waterLevelCm > 0.4;
+        }
+
+        const critEl = document.getElementById('critical-overlay');
+        if (gameState.waterLevelCm >= 50) {
+          critEl.classList.remove('hidden');
+          gameState.damagePct = Math.min(100, gameState.damagePct + 7.5 * dt);
+        } else {
+          critEl.classList.add('hidden');
+          gameState.score += dt * (drainRate > effectiveRain ? 20 : 7);
+          gameState.budget += dt * 18;
+        }
+
+        if (gameState.damagePct >= 100) triggerGameOver();
+
+        const speedFactor = gameState.waterLevelCm >= 50 ? 0.12 : gameState.waterLevelCm >= 25 ? 0.55 : 1.0;
+        gameState.cars.forEach((car) => {
+          car.position.x += car.userData.speed * speedFactor;
+          if (car.position.x > 25) car.position.x = -25;
+          if (car.position.x < -25) car.position.x = 25;
+        });
+
+        const pos = rainGeo.attributes.position.array;
+        const rainSpeed = 0.25 + (gameState.rainRate / 120) * 0.65;
+        for (let i = 0; i < pos.length; i += 3) {
+          pos[i + 1] -= rainSpeed;
+          if (pos[i + 1] < 0) pos[i + 1] = 32;
+        }
+        rainGeo.attributes.position.needsUpdate = true;
+
+        hudTimer += dt;
+        if (hudTimer >= 0.2) {
+          hudTimer = 0;
+          updateHUD(drainRate);
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    function updateHUD(drainRateVal) {
+      const activeGrates = gameState.grates.filter((g) => !g.blocked).length;
+      const drainRate = drainRateVal !== undefined
+        ? drainRateVal
+        : gameState.baseDrainRate + (activeGrates * 15) + (gameState.pumps.length * 45);
+
+      const m = String(Math.floor(gameState.elapsedSeconds / 60)).padStart(2, '0');
+      const s = String(Math.floor(gameState.elapsedSeconds % 60)).padStart(2, '0');
+      document.getElementById('timer-label').textContent = `${m}:${s}`;
+      document.getElementById('wave-label').textContent = gameState.manualRainOverride !== null
+        ? 'โหมดปรับความแรงฝนเอง'
+        : WAVES[gameState.waveIndex].name;
+
+      const wEl = document.getElementById('stat-water');
+      wEl.textContent = `${gameState.waterLevelCm.toFixed(1)} ซม.`;
+      wEl.className = gameState.waterLevelCm >= 50
+        ? 'text-xs sm:text-sm font-bold text-rose-400 animate-pulse'
+        : gameState.waterLevelCm >= 30
+          ? 'text-xs sm:text-sm font-bold text-amber-300'
+          : 'text-xs sm:text-sm font-bold text-sky-400';
+
+      document.getElementById('stat-rain').textContent = Math.round(gameState.rainRate);
+      document.getElementById('stat-drain').textContent = Math.round(drainRate);
+      document.getElementById('stat-budget').textContent = `${Math.floor(gameState.budget).toLocaleString()} ฿`;
+      document.getElementById('stat-score').textContent = Math.floor(gameState.score).toLocaleString();
+
+      const dmg = Math.round(gameState.damagePct);
+      document.getElementById('stat-damage-text').textContent = `${dmg}%`;
+      const dmgBar = document.getElementById('stat-damage-bar');
+      dmgBar.style.width = `${dmg}%`;
+      dmgBar.className = dmg >= 70 ? 'h-full bg-rose-500 transition-all duration-300'
+        : dmg >= 35 ? 'h-full bg-amber-400 transition-all duration-300'
+          : 'h-full bg-emerald-400 transition-all duration-300';
+    }
+
+    function triggerGameOver() {
+      gameState.gameOver = true;
+      document.getElementById('critical-overlay').classList.add('hidden');
+      document.getElementById('go-student-name').textContent = studentInfo.name;
+      document.getElementById('go-student-class').textContent = studentInfo.cls;
+      document.getElementById('go-student-no').textContent = studentInfo.no;
+      document.getElementById('go-map-name').textContent = MAP_META[selectedMapId].name;
+      document.getElementById('go-score').textContent = Math.floor(gameState.score).toLocaleString();
+      document.getElementById('go-time').textContent = document.getElementById('timer-label').textContent;
+      document.getElementById('go-items').textContent = `${gameState.grates.length + gameState.pumps.length + gameState.basins.length} ชิ้น`;
+      const modal = document.getElementById('gameover-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      playBeep(220, 0.35, 'sawtooth');
+    }
+
+    function onWindowResize() {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    // =========================================================================
+    // 5. Event Listeners สำหรับ Pre-game Screen, แผนที่ และปุ่มต่างๆ
+    // =========================================================================
+    document.querySelectorAll('.map-card').forEach((card) => {
+      card.addEventListener('click', () => {
+        document.querySelectorAll('.map-card').forEach((c) => c.classList.remove('selected'));
+        card.classList.add('selected');
+        selectedMapId = card.dataset.map;
+        buildMap(selectedMapId);
+      });
+    });
+
+    document.getElementById('btn-start-game').addEventListener('click', () => {
+      const name = document.getElementById('entry-name').value.trim();
+      const cls = document.getElementById('entry-class').value.trim();
+      const no = document.getElementById('entry-no').value.trim();
+      const errEl = document.getElementById('entry-error');
+
+      if (!name || !cls || !no) {
+        errEl.classList.remove('hidden');
+        return;
+      }
+
+      errEl.classList.add('hidden');
+      studentInfo = { name, cls, no };
+      localStorage.setItem('flood3dStudentInfo', JSON.stringify(studentInfo));
+
+      document.getElementById('badge-name').textContent = name;
+      document.getElementById('badge-class').textContent = cls;
+      document.getElementById('badge-no').textContent = no;
+      document.getElementById('hud-map-badge').textContent = MAP_META[selectedMapId].name;
+
+      gameState.budget = MAP_META[selectedMapId].startBudget;
+      gameState.started = true;
+      gameState.paused = false;
+
+      document.getElementById('entry-modal').classList.add('hidden');
+      playBeep(580, 0.12);
+      updateHUD();
+    });
+
+    document.querySelectorAll('.tool-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tool-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+        gameState.selectedTool = btn.dataset.tool;
+      });
+    });
+
+    document.querySelectorAll('.rain-preset').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const val = parseInt(btn.dataset.rain, 10);
+        gameState.manualRainOverride = val;
+        showToast(`ปรับความแรงฝนเป็น ${btn.textContent}`, 'sky');
+        updateHUD();
+      });
+    });
+
+    document.getElementById('btn-howto').addEventListener('click', () => {
+      document.getElementById('howto-modal').classList.remove('hidden');
+      document.getElementById('howto-modal').classList.add('flex');
+      gameState.paused = true;
+    });
+
+    document.getElementById('btn-close-howto').addEventListener('click', () => {
+      document.getElementById('howto-modal').classList.add('hidden');
+      document.getElementById('howto-modal').classList.remove('flex');
+      gameState.paused = false;
+    });
+
+    document.getElementById('btn-pause').addEventListener('click', () => {
+      gameState.paused = !gameState.paused;
+      document.getElementById('pause-icon').textContent = gameState.paused ? '▶️' : '⏸️';
+      document.getElementById('pause-text').textContent = gameState.paused ? 'เล่นต่อ' : 'พักเกม';
+    });
+
+    document.getElementById('btn-restart').addEventListener('click', () => location.reload());
+    document.getElementById('btn-retry').addEventListener('click', () => location.reload());
+
+    // โหลดชื่อที่เคยบันทึกไว้มาเติมให้ในช่องอัตโนมัติ (ถ้ามี)
+    const saved = JSON.parse(localStorage.getItem('flood3dStudentInfo') || 'null');
+    if (saved) {
+      document.getElementById('entry-name').value = saved.name || '';
+      document.getElementById('entry-class').value = saved.cls || '';
+      document.getElementById('entry-no').value = saved.no || '';
+    }
+
+    window.addEventListener('load', () => {
+      initScene();
+      updateHUD();
+      animate();
+    });
+  </script>
+</body>
+</html>
